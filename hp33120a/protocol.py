@@ -11,6 +11,14 @@ def numeric(value):
         raise ValueError('Use finite numeric values')
     return float(value)
 
+def validate_request(data):
+    if isinstance(data, dict) and set(data) == {'frequency'}:
+        f = numeric(data['frequency'])
+        if not .0001 <= f <= max(FUNCTIONS.values()):
+            raise ValueError('Frequency outside generator limits')
+        return {'frequency': f}
+    return validate(data)
+
 def validate(data):
     if not isinstance(data, dict) or set(data) != {'function','frequency','amplitude','offset','load'}:
         raise ValueError('Provide exactly function, frequency, amplitude, offset and load')
@@ -85,7 +93,7 @@ def execute(dev, action, data):
         raise ValueError('Unsupported generator action')
     if data.get('confirm_output_change') is not True:
         raise ValueError('Explicit output-change acknowledgment required')
-    desired = validate(data.get('settings'))  # Validate before any I/O.
+    desired = validate_request(data.get('settings'))  # Validate before any I/O.
     before = snapshot(dev)  # Identity and safety state are always checked inside the broker lock.
     expected_token = data.get('expected_token')
     if expected_token is not None and expected_token != before['token']:
@@ -93,13 +101,24 @@ def execute(dev, action, data):
     if any(v != '0' for v in before['modes'].values()) or before['trigger'] != 'IMM':
         raise RuntimeError('First version requires modulation, burst and sweep off and immediate triggering; no settings written')
     check_error(dev)  # Do not clear pre-existing errors silently.
+    frequency_only = set(desired) == {'frequency'}
+    if frequency_only:
+        if before['unit'] != 'VPP' or before['function'] not in FUNCTIONS:
+            raise ValueError('Frequency adjustment requires a supported waveform in Vpp')
+        if desired['frequency'] > FUNCTIONS[before['function']]:
+            raise ValueError('Frequency too high for the active waveform')
+        desired.update({k:before[k] for k in ('function','load','amplitude','offset')})
     try:
-        dev.write('OUTP:LOAD '+desired['load'])
-        check_error(dev)
-        dev.write('VOLT:UNIT VPP')
-        check_error(dev)
-        dev.write('APPL:{function} {frequency:.12g},{amplitude:.12g},{offset:.12g}'.format(**desired))
-        check_error(dev)
+        if frequency_only:
+            dev.write('FREQ {frequency:.12g}'.format(**desired))
+            check_error(dev)
+        else:
+            dev.write('OUTP:LOAD '+desired['load'])
+            check_error(dev)
+            dev.write('VOLT:UNIT VPP')
+            check_error(dev)
+            dev.write('APPL:{function} {frequency:.12g},{amplitude:.12g},{offset:.12g}'.format(**desired))
+            check_error(dev)
         actual = snapshot(dev)
         if actual['function'] != desired['function'] or actual['load'] != desired['load'] or actual['unit'] != 'VPP':
             raise RuntimeError('Configuration readback mismatch')
@@ -107,7 +126,7 @@ def execute(dev, action, data):
         for key in ('frequency','amplitude','offset'):
             if abs(actual[key]-desired[key]) > readback_tolerance(key,desired[key]):
                 raise RuntimeError(key+' readback mismatch')
-        if any(v != '0' for v in actual['modes'].values()) or actual['trigger'] != 'IMM' or (desired['function']=='SQU' and actual['duty'] != 50):
+        if any(v != '0' for v in actual['modes'].values()) or actual['trigger'] != 'IMM' or (desired['function']=='SQU' and actual['duty'] != (before['duty'] if frequency_only else 50)):
             raise RuntimeError('Mode or duty readback mismatch')
         return actual
     except Exception as exc:
