@@ -103,6 +103,7 @@ async function act(action,data={}){
   // A gateway 401 occurs before dispatch; all other failures are never retried.
   if(response.status===401){auth=await login();if(!auth)return;headers.Authorization='Basic '+auth;response=await send()}
   const result=await response.json();if(!response.ok)throw Error(result.error||'Request failed');render(result);
+  if(action==='apply'&&data.settings.function&&otherFields.every(k=>data.settings[k]===(['amplitude','offset'].includes(k)?Number($(k).value):$(k).value)))resetScope();
   $('staged-note').textContent=action==='apply'?'Apply completed; settings read back. Staged fields remain editable.':'Review staged values before Apply. Reading configuration never changes the staged fields.';
  }catch(e){configuration=null;$('data-source').textContent='OUTPUT STATE UNKNOWN';$('reading').textContent='—';$('annunciators').textContent='NO VERIFIED READBACK';$('configuration').textContent='Configuration invalidated.';if($('mobile-reading')){$('mobile-reading').textContent='—';$('mobile-source').textContent='OUTPUT STATE UNKNOWN'};$('error').textContent=e.message+' No automatic retry. Review the error before another Apply.'}
  finally{busy=false;if(!configuration)$('sweep-readback').textContent='UNKNOWN — read sweep configuration';enable()}
@@ -110,8 +111,30 @@ async function act(action,data={}){
 document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',()=>act(b.dataset.action)));
 $('settings').addEventListener('input',()=>{updateStagedFrequency();previewSweep=false;$('staged-note').textContent='Staged changes only — click Apply when ready.';updateSimulation();enable()});
 $('function').addEventListener('change',syncFrequencyLimits);syncFrequencyLimits();updateStagedFrequency();
-$('settings').addEventListener('submit',e=>{e.preventDefault();previewSweep=false;updateSimulation();const settings={function:$('function').value,load:$('load').value};settings.frequency=frequencyHz('frequency','frequency-unit');for(const key of ['amplitude','offset'])settings[key]=Number($(key).value);act('apply',{settings,expected_token:configuration?.configuration_token||configuration?.token||null,confirm_output_change:true})});
-$('copy-readback').addEventListener('click',()=>{if(!configuration)return;if(configuration.unit!=='VPP'||!['SIN','SQU','TRI','RAMP'].includes(configuration.function)){$('error').textContent='Copy requires a supported waveform in Vpp. Review and enter staged settings explicitly.';return}for(const key of ['function','amplitude','offset','load'])$(key).value=configuration[key];setFrequencyValue('frequency','frequency-unit',configuration.frequency);syncFrequencyLimits();updateStagedFrequency();enable()});
+const otherFields=['function','load','amplitude','offset'];
+const otherValues=()=>JSON.stringify(otherFields.map(k=>$(k).value));
+let baseline=otherValues();
+function fullWaveform(){return $('full-waveform').checked||otherValues()!==baseline}
+function updateScope(){
+ $('apply').textContent=fullWaveform()?'Apply full waveform now':'Apply frequency only';
+}
+function resetScope(){
+ baseline=otherValues();
+ $('full-waveform').checked=false;
+ updateScope();
+}
+$('settings').addEventListener('input',updateScope);
+$('settings').addEventListener('change',updateScope);
+updateScope();
+$('settings').addEventListener('submit',e=>{
+ e.preventDefault();previewSweep=false;updateSimulation();
+ const settings={frequency:frequencyHz('frequency','frequency-unit')};
+ if(fullWaveform()){
+  for(const k of otherFields)settings[k]=['offset','amplitude'].includes(k)?Number($(k).value):$(k).value;
+ }
+ act('apply',{settings,expected_token:configuration?.configuration_token||configuration?.token||null,confirm_output_change:true});
+});
+$('copy-readback').addEventListener('click',()=>{if(!configuration)return;if(configuration.unit!=='VPP'||!['SIN','SQU','TRI','RAMP'].includes(configuration.function)){$('error').textContent='Copy requires a supported waveform in Vpp. Review and enter staged settings explicitly.';return}for(const key of ['function','amplitude','offset','load'])$(key).value=configuration[key];setFrequencyValue('frequency','frequency-unit',configuration.frequency);syncFrequencyLimits();updateStagedFrequency();resetScope();enable()});
 const fonts={monospace:'Consolas,monospace',courier:'"Courier New",monospace',system:'system-ui,sans-serif'},simulationSizes=new Set(['normal','large','xlarge']);
 function appearance(save=true){document.documentElement.style.setProperty('--reading-font',fonts[$('display-font').value]);document.documentElement.style.setProperty('--reading-color',$('display-color').value);document.documentElement.dataset.simSize=$('simulation-size').value;updateSimulation();if(save)try{localStorage.setItem('hp33120a-appearance',JSON.stringify({font:$('display-font').value,color:$('display-color').value,simulationSize:$('simulation-size').value}))}catch{}}
 try{const a=JSON.parse(localStorage.getItem('hp33120a-appearance')||'{}');if(fonts[a.font])$('display-font').value=a.font;if(/^#[0-9a-f]{6}$/i.test(a.color))$('display-color').value=a.color;if(simulationSizes.has(a.simulationSize))$('simulation-size').value=a.simulationSize}catch{}

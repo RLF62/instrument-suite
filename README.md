@@ -2,6 +2,10 @@
 
 Raspberry Pi web controllers for the HP 6033A power supply, HP 34401A multimeter, Tektronix Ethernet oscilloscope, HP 33120A function generator and HP 5385A frequency counter. Install any supported combination and use the shared navigation to switch between instruments.
 
+## HP 33120A frequency adjustments
+
+In Classic and Modern, **Apply frequency only** sends a single FREQ command and verifies readback. It requires a supported waveform in Vpp. Editing waveform, amplitude, offset or load selects **Apply full waveform now**, which sends all staged values. Use **Copy readback** first for those edits, or select **Force full waveform** to reapply the entire form.
+
 ## Install and update
 
 For a fresh Raspberry Pi OS installation with the `pi` account, use the signed suite installer and select the controllers you want:

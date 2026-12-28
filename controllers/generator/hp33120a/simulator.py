@@ -22,7 +22,7 @@ class Device:
             self.values.update({'FUNC:SHAP?':function,'FREQ?':frequency,'VOLT?':amplitude,'VOLT:OFFS?':offset,'TRIG:SOUR?':'IMM','FREQ:STAR?':'100','FREQ:STOP?':'1000','SWE:TIME?':'1','SWE:SPAC?':'LIN','PULS:DCYC?':'50'})
         elif command in ('SWE:STAT ON','SWE:STAT OFF'):
             self.values['SWE:STAT?']='1' if command.endswith('ON') else '0'
-        elif command.split()[0] in ('FREQ:STAR','FREQ:STOP','SWE:TIME','SWE:SPAC'):
+        elif command.split()[0] in ('FREQ','FREQ:STAR','FREQ:STOP','SWE:TIME','SWE:SPAC'):
             key,value=command.split();self.values[key+'?']=value
         else: raise ValueError('Unsupported simulated command')
     def expected_voltage(self, physical_load):
